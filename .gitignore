@@ -1,0 +1,9 @@
+# Claude working notes (private, never commit)
+.claude/
+CLAUDE.local.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/

@@ -7,3 +7,8 @@ __pycache__/
 *.pyc
 .venv/
 .ipynb_checkpoints/
+data_analysis.ipynb
+
+# Generated
+models/
+.pytest_cache/

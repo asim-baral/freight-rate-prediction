@@ -3,8 +3,10 @@
 import numpy as np
 import pandas as pd
 
-from .baselines import Boosting, RatePerMile
+from .baselines import RatePerMile
+from .boosting import Boosting
 from .data import ROOT, TARGET, city_coordinates, clean, daily_market_index, load_train
+from .model import RateModel
 
 OUT = ROOT / "reports"
 # Last training month of each backtest. Models are chosen on the first three;
@@ -15,7 +17,10 @@ SELECTION = [5, 6, 7]
 CANDIDATES = {
     "Rate per mile": RatePerMile,
     "LightGBM": Boosting,
+    "Linear": RateModel,
+    "Linear + LightGBM": lambda: Boosting(combined=True),
 }
+ABLATIONS = {f"without {part}": lambda part=part: RateModel(without=[part]) for part in RateModel.PARTS}
 
 
 def corrupted_labels(df: pd.DataFrame) -> pd.Series:
@@ -45,10 +50,10 @@ def score(make, df, coords, bad, train, test) -> dict:
     return metrics(df.loc[test, TARGET], model.predict(df[test]), bad[test])
 
 
-def backtest(candidates, df, coords, bad) -> pd.DataFrame:
+def backtest(candidates, df, coords, bad, origins=ORIGINS) -> pd.DataFrame:
     month, rows = df["date"].dt.month, []
     for name, make in candidates.items():
-        for origin in ORIGINS:
+        for origin in origins:
             test = month.isin([origin + 1, origin + 2])
             rows.append({"model": name, "origin": origin,
                          **score(make, df, coords, bad, month <= origin, test)})
@@ -91,12 +96,16 @@ def summary(results: pd.DataFrame) -> pd.DataFrame:
     return table.rename(columns=names).loc[results["model"].unique()]
 
 
-def main():
+def prepare():
     raw = load_train()
-    df, coords = clean(raw, daily_market_index(raw)), city_coordinates(raw)
-    bad = corrupted_labels(df)
-    print(f"Corrupted labels: {bad.sum()} of {len(df):,} ({bad.mean():.1%})")
+    df = clean(raw, daily_market_index(raw))
     OUT.mkdir(exist_ok=True)
+    return df, city_coordinates(raw), corrupted_labels(df)
+
+
+def main():
+    df, coords, bad = prepare()
+    print(f"Corrupted labels: {bad.sum()} of {len(df):,} ({bad.mean():.1%})")
 
     results = backtest(CANDIDATES, df, coords, bad)
     results.to_csv(OUT / "backtest.csv", index=False)
@@ -104,6 +113,10 @@ def main():
     print("\nBias (%)\n" + results.pivot(index="model", columns="origin", values="bias").round(2).to_string())
     last = results[results["origin"] == ORIGINS[-1]].drop(columns="origin")
     print("\nConfirmation window, Sep-Oct\n" + last.round(2).to_string(index=False))
+
+    parts = backtest({"full model": RateModel, **ABLATIONS}, df, coords, bad)
+    parts.to_csv(OUT / "ablation.csv", index=False)
+    print("\nLinear model with one part removed, MAPE (%)\n" + summary(parts).round(2).to_string())
 
     cities = hidden_city_test(CANDIDATES, df, coords, bad)
     cities.to_csv(OUT / "hidden_cities.csv", index=False)

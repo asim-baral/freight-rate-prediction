@@ -88,6 +88,24 @@ def split_comparison(df, coords, bad) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def direction_test(df, coords, bad) -> pd.DataFrame:
+    """Could quote_signal be used by detecting its direction each month?
+
+    Train on Jan-Aug, then compare the signal with the model's own predicted price per mile.
+    No future rate is used. The signal is rescaled to those predictions and averaged with them.
+    """
+    month, rows = df["date"].dt.month, []
+    model = RateModel().fit(df[month <= 8], coords)
+    for m in (9, 10):
+        loads = df[(month == m) & ~bad]
+        actual, predicted = loads[TARGET] / loads["distance"], model.predict(loads) / loads["distance"]
+        signal = np.polyval(np.polyfit(loads["quote_signal"], predicted, 1), loads["quote_signal"])
+        error = lambda price: 100 * (price / actual - 1).abs().mean()
+        rows.append({"month": m, "correlation": loads["quote_signal"].corr(predicted, method="spearman"),
+                     "model_only": error(predicted), "with_signal": error((predicted + signal) / 2)})
+    return pd.DataFrame(rows)
+
+
 def summary(results: pd.DataFrame) -> pd.DataFrame:
     names = {o: f"{pd.Timestamp(2025, o + 1, 1):%b}-{pd.Timestamp(2025, o + 2, 1):%b}" for o in ORIGINS}
     table = results.pivot(index="model", columns="origin", values="valid_MAPE")
@@ -126,6 +144,11 @@ def main():
     splits = split_comparison(df, coords, bad)
     splits.to_csv(OUT / "split_comparison.csv", index=False)
     print("\nLightGBM MAPE (%) with and without quote_signal\n" + splits.round(2).to_string(index=False))
+
+    direction = direction_test(df, coords, bad)
+    direction.to_csv(OUT / "direction_test.csv", index=False)
+    print("\nLinear model with quote_signal's direction detected, MAPE (%)\n"
+          + direction.round(2).to_string(index=False))
 
 
 if __name__ == "__main__":

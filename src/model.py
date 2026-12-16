@@ -6,7 +6,7 @@ On the log scale every effect is a percentage, and effects simply add up:
               + market index + weekday wave + trend + quarter-end climb
               + pickup city + delivery city + lane
 
-quote_signal is left out on purpose: its link to the rate flips from month to month.
+quote_signal is left out on purpose: it has no link to price in November and December.
 """
 
 import numpy as np
